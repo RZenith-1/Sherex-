@@ -2,16 +2,13 @@
 package com.rzenith.sherex
 
 import android.app.Activity
-import android.media.projection.MediaProjectionManager
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,50 +20,17 @@ import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        setContent {
-            SherexScreen(
-                onStart = {
-                    val manager = getSystemService(
-                        MEDIA_PROJECTION_SERVICE
-                    ) as MediaProjectionManager
-
-                    captureLauncher.launch(
-                        manager.createScreenCaptureIntent()
-                    )
-                },
-                onPause = {
-                    startService(
-                        Intent(this, CaptureService::class.java).apply {
-                            action = "PAUSE"
-                        }
-                    )
-                },
-                onResume = {
-                    startService(
-                        Intent(this, CaptureService::class.java).apply {
-                            action = "RESUME"
-                        }
-                    )
-                },
-                onStop = {
-                    startService(
-                        Intent(this, CaptureService::class.java).apply {
-                            action = "STOP"
-                        }
-                    )
-                }
-            )
-        }
-    }
+    private val capturingState = mutableStateOf(false)
+    private val pausedState = mutableStateOf(false)
 
     private val captureLauncher =
         registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
+
+            if (result.resultCode == Activity.RESULT_OK &&
+                result.data != null
+            ) {
                 val serviceIntent = Intent(
                     this,
                     CaptureService::class.java
@@ -77,20 +41,75 @@ class MainActivity : ComponentActivity() {
                 }
 
                 startForegroundService(serviceIntent)
+
+                capturingState.value = true
+                pausedState.value = false
+
+            } else {
+                capturingState.value = false
+                pausedState.value = false
             }
         }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        setContent {
+            SherexScreen(
+                capturing = capturingState.value,
+                paused = pausedState.value,
+
+                onStart = {
+                    val manager = getSystemService(
+                        MEDIA_PROJECTION_SERVICE
+                    ) as MediaProjectionManager
+
+                    captureLauncher.launch(
+                        manager.createScreenCaptureIntent()
+                    )
+                },
+
+                onPause = {
+                    startService(
+                        Intent(this, CaptureService::class.java).apply {
+                            action = "PAUSE"
+                        }
+                    )
+                    pausedState.value = true
+                },
+
+                onResume = {
+                    startService(
+                        Intent(this, CaptureService::class.java).apply {
+                            action = "RESUME"
+                        }
+                    )
+                    pausedState.value = false
+                },
+
+                onStop = {
+                    startService(
+                        Intent(this, CaptureService::class.java).apply {
+                            action = "STOP"
+                        }
+                    )
+                    capturingState.value = false
+                    pausedState.value = false
+                }
+            )
+        }
+    }
 }
 
 @Composable
 fun SherexScreen(
+    capturing: Boolean,
+    paused: Boolean,
     onStart: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit
 ) {
-    var capturing by remember { mutableStateOf(false) }
-    var paused by remember { mutableStateOf(false) }
-
     val background = Color(0xFF090B10)
     val blue = Color(0xFF3185FF)
 
@@ -106,6 +125,7 @@ fun SherexScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
+
                 Text(
                     "SHEREX",
                     fontSize = 38.sp,
@@ -135,11 +155,7 @@ fun SherexScreen(
                 Spacer(Modifier.height(30.dp))
 
                 Button(
-                    onClick = {
-                        onStart()
-                        capturing = true
-                        paused = false
-                    },
+                    onClick = onStart,
                     enabled = !capturing,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
@@ -155,26 +171,23 @@ fun SherexScreen(
                     onClick = {
                         if (paused) {
                             onResume()
-                            paused = false
                         } else {
                             onPause()
-                            paused = true
                         }
                     },
                     enabled = capturing,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(if (paused) "CONTINUAR" else "PAUSAR")
+                    Text(
+                        if (paused) "CONTINUAR"
+                        else "PAUSAR"
+                    )
                 }
 
                 Spacer(Modifier.height(12.dp))
 
                 Button(
-                    onClick = {
-                        onStop()
-                        capturing = false
-                        paused = false
-                    },
+                    onClick = onStop,
                     enabled = capturing,
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(
